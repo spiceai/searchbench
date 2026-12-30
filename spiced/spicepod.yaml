@@ -12,14 +12,8 @@ runtime:
   state:
     location: STATE_URI
 datasets:
-  - name: otel_logs_raw
-    from: SOURCE_URI
-views:
   - name: otel_logs
-    sql: |
-      SELECT CAST(row_number() OVER () AS BIGINT) AS _id,
-             regexp_count("Body", '[A-Za-z0-9]+') AS _length, *
-      FROM otel_logs_raw
+    from: SOURCE_URI
     acceleration:
       enabled: true
       engine: cayenne
@@ -29,4 +23,3 @@ views:
       - name: Body
         full_text_search:
           enabled: true
-          row_id: [_id]

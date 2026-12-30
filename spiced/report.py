@@ -27,11 +27,9 @@ def timestamp(value):
 
 
 def comparable(i, rows, spice):
-    if i < 33 or i >= 84:
+    if i < 33:
         value, = rows
         return int(value)
-    if i < 54:
-        return len(rows)
     if i < 68:
         groups = []
         for line in rows:
@@ -57,39 +55,46 @@ def oracle():
         blocks = stream.read().split("===== Q")[1:]
     answers = {int(block.split(" ", 1)[0]): block.split("----- result -----\n", 1)[1]
             .strip("\n").splitlines() for block in blocks}
-    # ClickHouse does not support proximity. Take Q13 from Datadog BYOC.
-    log, = (published / "extra/datadog-byoc-c30/rounds/r1-qwapi").glob("*.results.log.gz")
-    with gzip.open(log, "rt") as stream:
-        answer = stream.read().split("===== Q13 ", 1)[1].split("----- result -----\n", 1)[1]
-        answers[13] = [answer.splitlines()[0]]
     return answers
 
 
+def hippodrome_tags():
+    # Upstream result columns differ in length. Align by the original query ID.
+    completed = []
+    for engine in ("clickhouse-pr17", "duckdb-parquet", "datadog-byoc", "opensearch"):
+        data = column(published / engine)
+        completed.append({
+            tag["id"] for tag, row in zip(data["query_tags"], data["result"], strict=True)
+            if row and all(t is not None and 0 < t < 60 for t in row)
+        })
+    common = set.intersection(*completed)
+    tags = [tag for tag in column(reference)["query_tags"] if tag["id"] in common]
+    if len(tags) != 57 or len(common) != 57:
+        raise ValueError("Unexpected Hippodrome reference workload")
+    return tags
+
+
 def check(paths, *, local=False):
-    tags = column(reference)["query_tags"]
-    common = set.intersection(*(
-        {i for i, row in enumerate(column(published / engine)["result"], 1)
-         if row and all(t is not None and 0 < t < 60 for t in row)}
-        for engine in ("clickhouse-pr17", "duckdb-parquet", "datadog-byoc", "opensearch")
-    ))
-    if len(common) != 57 or len(tags) != 92:
-        raise ValueError("Unexpected reference workload")
-    baseline = oracle()
+    tags = hippodrome_tags()
+    ids = [int(tag["id"][1:]) for tag in tags]
+    baseline = None
     errors = []
-    values = {i: [] for i in common}
+    values = {i: [] for i in ids}
     builds = set()
     for path in paths:
         data = json.loads(path.read_text())
         builds.add((data["build"], data["version"], data["dataset"]))
         logs = parse_log(str(path.with_suffix(".results.log")))
-        if data["query_tags"] != tags or len(data["result"]) != 92 or len(logs) != 92:
-            raise ValueError(f"{path}: expected all 92 tagged queries and log sections")
+        if data["query_tags"] != tags or len(data["result"]) != len(tags) or len(logs) != len(tags):
+            raise ValueError(f"{path}: expected all 57 Hippodrome queries and log sections")
         full = data["dataset"] == "otel_logs_1b"
+        if full and baseline is None:
+            baseline = oracle()
         if (full or local) and (not data.get("load_time") or not data.get("data_size")):
             errors.append(f"{path}: incomplete load accounting")
         if full and not local:
-            if len(data.get("cpu", [])) != 92:
-                errors.append(f"{path}: incomplete CPU accounting")
+            if len(data.get("cpu") or []) != len(tags):
+                raise ValueError(f"{path}: incomplete CPU accounting")
             label = re.sub(r"[^A-Za-z0-9._-]", "_", data["build"])
             record = root / "spiced/results/load" / f"otel_logs_1b.{label}.json"
             if not record.exists():
@@ -100,29 +105,24 @@ def check(paths, *, local=False):
                     or any(load[k] != data[k] for k in ("dataset", "build", "load_time", "data_size"))):
                 errors.append(f"{path}: missing engine CPU or mismatched load record")
         completed = 0
-        for i, (times, (count, rows)) in enumerate(zip(data["result"], logs), 1):
+        # The driver numbers log sections sequentially. The reference uses the full
+        # workload, so look up its rows by query ID and our CPU samples by position.
+        for pos, (i, times, (count, rows)) in enumerate(zip(ids, data["result"], logs, strict=True)):
             if len(times) != 3 or any(t is None or not 0 < t < 60 for t in times):
-                if local or i in common or count != "timeout" or None in times:
-                    errors.append(f"{path}: Q{i:02} failed or capped {times}")
+                errors.append(f"{path}: Q{i:02} failed or capped {times}")
                 continue
-            if full and data.get("cpu") and (len(data["cpu"][i-1] or []) != 3 or
-                    any(t is None for t in data["cpu"][i-1])):
+            if full and not local and (len(data["cpu"][pos] or []) != 3 or
+                    any(t is None or t < 0 for t in data["cpu"][pos])):
                 errors.append(f"{path}: Q{i:02} missing CPU")
             if count != str(len(rows)) or not rows:
                 errors.append(f"{path}: Q{i:02} missing or inconsistent rows")
                 continue
-            if 33 <= i <= 53:
-                scores = [json.loads(line)["score"] for line in rows]
-                if len(scores) != 100 or sorted(scores, reverse=True) != scores:
-                    errors.append(f"{path}: Q{i:02} invalid top K")
-            if full and (i in common or i in (13, 22, 23, 24, 59) or i >= 84):
-                if comparable(i, rows, True) != comparable(i, baseline[i], False):
-                    errors.append(f"{path}: Q{i:02} differs from the published reference")
-                    continue
-            if i in common:
-                values[i].append((times[0], min(times[1:])))
+            if full and comparable(i, rows, True) != comparable(i, baseline[i], False):
+                errors.append(f"{path}: Q{i:02} differs from the published reference")
+                continue
+            values[i].append((times[0], min(times[1:])))
             completed += 1
-        print(f"{path}: {completed}/92 completed, {sum(len(v) for v in data['result'])} timing slots")
+        print(f"{path}: {completed}/{len(tags)} completed, {sum(len(v) for v in data['result'])} timing slots")
     if len(builds) != 1:
         errors.append("Different builds or datasets")
     if errors:

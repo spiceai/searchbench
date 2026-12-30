@@ -1,4 +1,6 @@
-# spiced
+# spiced on Hippodrome
+
+This adapter runs the 57 queries answered by all four engines in [Hippodrome](../runs/hippo-20261105). The SQL matches [Spice’s Hippodrome scenario](https://github.com/spiceai/spiceai/blob/trunk/test/scenario/search/hippodrome.yaml). It uses the upstream SearchBench driver and the original query IDs.
 
 ## Run locally with existing data
 
@@ -24,7 +26,7 @@ can also be set with `SEARCHBENCH_DATA_DIR`. The script skips downloads, creates
 a fresh directory under `spiced-runs/` next to the dataset directories and
 keeps a local index there. Later rounds in the same invocation reuse that
 index. Each round restarts spiced before each query, runs three tries and
-checks the 92 result sections. The run directory contains `r1.log`, raw
+checks the 57 result sections. The run directory contains `r1.log`, raw
 outputs in `spiced/results/` and engine logs and state in `spiced/.tmp/`.
 Keep enough free space on the data volume for each index.
 
@@ -68,9 +70,9 @@ The first start uses an empty Spicepod. The timed load starts the real Spicepod,
 
 ## Query semantics and evidence
 
-The upstream driver owns all timing, restarts, timeouts, logs and JSON. The query hook sends one SQL statement and reports curl's total request time. SQL and search result caches are disabled. The row identifier and body length are computed during ingestion.
+The upstream driver owns all timing, restarts, timeouts, logs and JSON. The query hook sends one SQL statement and reports curl's total request time. SQL and search result caches are disabled. Cayenne accelerates the Parquet dataset directly and indexes `Body` using physical row addresses. There is no synthetic row ID, document length column or ranked query.
 
-- Q13 uses phrase slop. Q22–24, Q48–49 and Q59 use token regular expressions with insertions, deletions, substitutions and adjacent transpositions. Run `python3 fuzzy.py` to check the expansions. ASCII token boundaries and transposition semantics can differ between engines.
-- Ranked queries use native text search where available. Q46–50 score each expanded token class as a single BM25 term in SQL. Q53 filters before limiting. Scores and tied hits are engine-specific.
-- The report checks all 92 tags and result sections. For 1B it compares counts and groups against the published ClickHouse logs (Datadog for Q13), ordered timestamps for sorted fetches and cardinality for unordered fetches. It checks ranked result size and score order. These checks do not establish identical top hits or full document equality.
-- The 57 common queries are derived from the four published columns. For three complete rounds, the report takes the median cold time and median of the two-try minima per query, then the geometric mean across those 57. Inspect the raw files alongside any comparison. Smoke runs do not produce a comparison.
+- Full-text predicates use unscored `text_match`. Regular expressions match indexed terms. Tokenization and stemming can vary by build, so check the actual answers against the reference.
+- The driver numbers log sections by execution order. Use `query_tags[].id` in the result JSON for the original IDs. For example, the thirteenth query is Q14.
+- The report derives the common IDs from the four published columns and checks all 57 tags, result sections and timing triples. For 1B it compares counts and groups with published ClickHouse logs, ordered timestamps for sorted fetches and cardinality for unordered fetches. These checks do not establish full document equality.
+- Across three complete 1B rounds, the report takes the median first try and the median of the two-try minima per query, then the geometric mean across the 57 queries. Inspect the raw files alongside any comparison. Smoke runs do not produce a comparison.

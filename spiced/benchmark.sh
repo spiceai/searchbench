@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-export ENGINE_NAME=spiced ENGINE_TAGS='["Rust","SQL","Cayenne","BM25"]'
+export ENGINE_NAME=spiced ENGINE_TAGS='["Rust","SQL","Cayenne"]'
 export SEARCHBENCH_QUERIES="${SEARCHBENCH_QUERIES:-queries.sql}"
 export SPICED="${SPICED:-spiced}"
 export SPICED_HTTP_PORT="${SPICED_HTTP_PORT:-18090}"
