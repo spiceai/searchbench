@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+IFS= read -r sql
+if [[ "$sql" == UNSUPPORTED:* ]]; then
+    echo "$sql" >&2
+    exit 0
+fi
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+elapsed=$(curl --silent --show-error --fail-with-body --output "$body" \
+    --write-out '%{time_total}' --data-binary "$sql" \
+    "http://127.0.0.1:${SPICED_HTTP_PORT}/v1/sql") || { cat "$body" >&2; exit 1; }
+rows=$(jq -se 'if length == 1 and (.[0] | type == "array") then .[0] | length else error("invalid SQL response") end' "$body")
+jq -c '.[] | if has("count(*)") then .["count(*)"] else . end' "$body"
+printf 'SEARCHBENCH_ROWS=%s\n%s\n' "$rows" "$elapsed" >&2

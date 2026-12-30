@@ -1,0 +1,23 @@
+version: v1
+kind: Spicepod
+name: searchbench
+runtime:
+  params:
+    cayenne_vnext: enabled
+  caching:
+    sql_results: { enabled: false }
+    search_results: { enabled: false }
+  state:
+    location: STATE_URI
+datasets:
+  - name: otel_logs
+    from: SOURCE_URI
+    acceleration:
+      enabled: true
+      engine: cayenne
+      mode: file
+      refresh_on_startup: auto
+    columns:
+      - name: Body
+        full_text_search:
+          enabled: true

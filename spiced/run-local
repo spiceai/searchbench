@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Run the upstream driver on an existing Parquet slice with local Cayenne state."""
+import argparse
+from datetime import datetime
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scale", nargs="?", default="10m",
+                        choices=("100k", "1m", "10m", "100m", "1b"))
+    parser.add_argument("--data-dir", type=Path, default=os.getenv("SEARCHBENCH_DATA_DIR"),
+                        help="parent of otel_logs_* (default: discover on /Volumes)")
+    parser.add_argument("--rounds", type=int, default=1,
+                        help="rounds sharing one new index (default: 1)")
+    args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error("--rounds must be positive")
+
+    dataset = "otel_logs_" + args.scale
+    if args.data_dir is None:
+        roots = [p for p in Path("/Volumes").glob("*/searchbench")
+                 if (p / dataset / "part_000.parquet").is_file()]
+        if len(roots) != 1:
+            parser.error(f"Specify --data-dir containing {dataset}/part_000.parquet")
+        args.data_dir = roots[0]
+    data = args.data_dir.expanduser().resolve()
+    part = data / dataset / "part_000.parquet"
+    if not part.is_file() or list(part.parent.glob("part_*.parquet")) != [part]:
+        parser.error(f"Expected exactly one Parquet part at {part}")
+
+    adapter = Path(__file__).resolve().parent
+    sibling = adapter.parents[1] / "spiceai/target/release/spiced"
+    binary = shutil.which(os.environ.get("SPICED", str(sibling) if sibling.is_file() else "spiced"))
+    if not binary:
+        parser.error("Set SPICED to the path of your release spiced executable")
+    # Do not inherit cloud storage, custom query files or output overrides.
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("SEARCHBENCH_") and k != "SPICED_STATE"}
+    if sys.platform == "darwin" and shutil.which("brew"):
+        prefix = subprocess.check_output(["brew", "--prefix"], text=True).strip()
+        env["PATH"] = f"{prefix}/opt/bash/bin:{prefix}/opt/coreutils/libexec/gnubin:{env['PATH']}"
+    for tool in ("bash", "timeout", "jq", "curl", "sha256sum"):
+        if not shutil.which(tool, path=env["PATH"]):
+            parser.error(f"Missing {tool}. Install Bash 5, GNU coreutils, jq and curl")
+    if subprocess.call(["bash", "-c", "(( BASH_VERSINFO[0] >= 5 ))"], env=env):
+        parser.error("Bash 5 required. On macOS run brew install bash coreutils")
+    binary = str(Path(binary).resolve())
+    digest = subprocess.check_output(["sha256sum", binary], env=env, text=True).split()[0]
+    env.update(SPICED=binary, SEARCHBENCH_BUILD=digest, SEARCHBENCH_DATA_DIR=str(data),
+               SEARCHBENCH_DATASET=dataset, SEARCHBENCH_SKIP_DOWNLOAD="yes",
+               SEARCHBENCH_RESTART="yes", SEARCHBENCH_TRIES="3")
+
+    # The adapter uses paths relative to its working directory for state and logs.
+    output = data / "spiced-runs"
+    output.mkdir(exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix=f"{dataset}-{datetime.now():%Y%m%d-%H%M%S}-", dir=output))
+    # Copy only runtime files. The corpus can itself live below the adapter,
+    # and removable filesystems may not support the hook symlinks.
+    (run / "lib").mkdir()
+    shutil.copy(adapter.parent / "lib/benchmark.sh", run / "lib")
+    work = run / "spiced"
+    work.mkdir()
+    for name in ("benchmark.sh", "queries.sql", "spicepod.yaml", "version", "query",
+                 "install", "start", "check", "stop", "load", "data-size", "storage-units"):
+        shutil.copy(adapter / name, work / name)
+    print(f"Input: {part}\nBinary: {binary}\nRun: {run}", flush=True)
+    if sys.platform == "darwin":
+        print("macOS cannot drop the Linux page cache. Treat cold timings as local only.", flush=True)
+    for i in range(1, args.rounds + 1):
+        label = f"r{i}"
+        flags = ["--index"] if i == 1 else []
+        log = run / f"{label}.log"
+        print(f"Round {i}/{args.rounds} — {log}", flush=True)
+        command = ["./benchmark.sh", *flags, "--version", label]
+        with log.open("w", buffering=1) as out, subprocess.Popen(
+            command, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, errors="replace"
+        ) as driver:
+            for line in driver.stdout:
+                out.write(line)
+                if sys.platform != "darwin" or "cannot drop /proc/sys/vm/drop_caches" not in line:
+                    print(line, end="", flush=True)
+        if driver.returncode:
+            raise SystemExit(f"Round {i} failed. See {log} and {work}/.tmp/spiced.log")
+        result = work / "results" / f"spiced_{label}_{dataset}.json"
+        report.check([result], local=True)
+
+
+if __name__ == "__main__":
+    main()

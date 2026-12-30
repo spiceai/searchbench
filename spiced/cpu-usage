@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+set -eu
+exec ../lib/cpu-usage.sh pids "$(cat .tmp/engine.pid)"
