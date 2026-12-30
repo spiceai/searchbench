@@ -45,7 +45,7 @@ export SEARCHBENCH_DATA_DIR=/absolute/path/to/searchbench
 python3 report.py results/spiced_smoke_otel_logs_100k.json
 ```
 
-For existing data set `SEARCHBENCH_SKIP_DOWNLOAD=yes`. Provide the parent of `otel_logs_100k/part_000.parquet` or the corresponding scale directory. The single-file adapter supports the smoke scales and 1B. The driver appends the dataset name. Use one checkout per build and unique HTTP and Flight ports for concurrent jobs (defaults 18090 and 15051, overridden by `SPICED_HTTP_PORT` and `SPICED_FLIGHT_PORT`).
+For existing data set `SEARCHBENCH_SKIP_DOWNLOAD=yes`. Provide the parent of `otel_logs_100k/part_000.parquet` or the corresponding scale directory. The single-file adapter supports the smoke scales and 1B. The driver appends the dataset name. Use one checkout per build. Run each comparison on a dedicated host because cache drops affect the entire machine and CPU accounting includes the whole cgroup. For independent smoke tests on the same machine, use separate checkouts and unique HTTP and Flight ports (defaults 18090 and 15051, overridden by `SPICED_HTTP_PORT` and `SPICED_FLIGHT_PORT`).
 
 ## Reproduce the [public 1B workload](../runs/hippo-20261105)
 
@@ -75,4 +75,4 @@ The upstream driver owns all timing, restarts, timeouts, logs and JSON. The quer
 - Full-text predicates use unscored `text_match`. Regular expressions match indexed terms. Tokenization and stemming can vary by build, so check the actual answers against the reference.
 - The driver numbers log sections by execution order. Use `query_tags[].id` in the result JSON for the original IDs. For example, the thirteenth query is Q14.
 - The report derives the common IDs from the four published columns and checks all 57 tags, result sections and timing triples. For 1B it compares counts and groups with published ClickHouse logs, ordered timestamps for sorted fetches and cardinality for unordered fetches. These checks do not establish full document equality.
-- Across three complete 1B rounds, the report takes the median first try and the median of the two-try minima per query, then the geometric mean across the 57 queries. Inspect the raw files alongside any comparison. Smoke runs do not produce a comparison.
+- Across three complete 1B rounds, the report takes the median first try and the median of the two-try minima per query, then the geometric mean across the 57 queries. Inspect the raw files alongside any comparison. Use a unique `--version` label for each round. Smoke checks cover the driver, plan and result shape. Only 1B has a published answer reference.

@@ -81,8 +81,10 @@ def check(paths, *, local=False):
     errors = []
     values = {i: [] for i in ids}
     builds = set()
+    rounds = set()
     for path in paths:
         data = json.loads(path.read_text())
+        rounds.add(data["system"])
         builds.add((data["build"], data["version"], data["dataset"]))
         logs = parse_log(str(path.with_suffix(".results.log")))
         if data["query_tags"] != tags or len(data["result"]) != len(tags) or len(logs) != len(tags):
@@ -128,8 +130,8 @@ def check(paths, *, local=False):
     if errors:
         raise SystemExit("\n".join(errors))
     if full and not local:
-        if len(paths) != 3 or len(set(paths)) != 3:
-            raise ValueError("Supply three separate rounds")
+        if len(paths) != 3 or len(rounds) != 3:
+            raise ValueError("Supply three rounds with distinct --version labels")
         for index, name in enumerate(["cold", "hot"]):
             result = geometric_mean(median(t[index] for t in v) for v in values.values())
             print(f"{name} geomean over 57 queries: {1000 * result:.3f} ms")
