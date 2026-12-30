@@ -65,7 +65,7 @@ def oracle():
     return answers
 
 
-def check(paths):
+def check(paths, *, local=False):
     tags = column(reference)["query_tags"]
     common = set.intersection(*(
         {i for i, row in enumerate(column(published / engine)["result"], 1)
@@ -85,10 +85,11 @@ def check(paths):
         if data["query_tags"] != tags or len(data["result"]) != 92 or len(logs) != 92:
             raise ValueError(f"{path}: expected all 92 tagged queries and log sections")
         full = data["dataset"] == "otel_logs_1b"
-        if full and (len(data.get("cpu", [])) != 92 or not data.get("load_time")
-                     or not data.get("data_size")):
-            errors.append(f"{path}: incomplete CPU or load accounting")
-        if full:
+        if (full or local) and (not data.get("load_time") or not data.get("data_size")):
+            errors.append(f"{path}: incomplete load accounting")
+        if full and not local:
+            if len(data.get("cpu", [])) != 92:
+                errors.append(f"{path}: incomplete CPU accounting")
             label = re.sub(r"[^A-Za-z0-9._-]", "_", data["build"])
             record = root / "spiced/results/load" / f"otel_logs_1b.{label}.json"
             if not record.exists():
@@ -101,7 +102,7 @@ def check(paths):
         completed = 0
         for i, (times, (count, rows)) in enumerate(zip(data["result"], logs), 1):
             if len(times) != 3 or any(t is None or not 0 < t < 60 for t in times):
-                if i in common or count != "timeout" or None in times:
+                if local or i in common or count != "timeout" or None in times:
                     errors.append(f"{path}: Q{i:02} failed or capped {times}")
                 continue
             if full and data.get("cpu") and (len(data["cpu"][i-1] or []) != 3 or
@@ -126,7 +127,7 @@ def check(paths):
         errors.append("Different builds or datasets")
     if errors:
         raise SystemExit("\n".join(errors))
-    if full:
+    if full and not local:
         if len(paths) != 3 or len(set(paths)) != 3:
             raise ValueError("Supply three separate rounds")
         for index, name in enumerate(["cold", "hot"]):

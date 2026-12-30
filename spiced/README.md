@@ -1,5 +1,38 @@
 # spiced
 
+## Run locally with existing data
+
+From a checkout next to `spiceai/`, run the following commands on macOS.
+Use Python 3.10+ and a release build at `../spiceai/target/release/spiced`
+relative to the repository root, or set `SPICED` to another executable.
+
+```bash
+brew install bash coreutils jq
+./spiced/run-local
+```
+
+The default is one round on 10M rows. The script looks for a single
+`/Volumes/*/searchbench/otel_logs_10m/part_000.parquet`. To select the
+data directory explicitly or run more rounds, use for example
+
+```bash
+./spiced/run-local 100m --data-dir "/path/to/searchbench" --rounds 3
+```
+
+Supported scales are `100k`, `1m`, `10m`, `100m` and `1b`. The data directory
+can also be set with `SEARCHBENCH_DATA_DIR`. The script skips downloads, creates
+a fresh directory under `spiced-runs/` next to the dataset directories and
+keeps a local index there. Later rounds in the same invocation reuse that
+index. Each round restarts spiced before each query, runs three tries and
+checks the 92 result sections. The run directory contains `r1.log`, raw
+outputs in `spiced/results/` and engine logs and state in `spiced/.tmp/`.
+Keep enough free space on the data volume for each index.
+
+Local runs omit Linux CPU accounting and the public comparison summary.
+macOS cannot drop the Linux page cache, so the first try may use cached data.
+
+## Run the adapter directly
+
 Run from this directory in a fresh checkout. Use Bash 5, GNU coreutils, Python 3.10+, curl, jq and a release build of spiced with native Cayenne full-text search and object-native state. The driver and its download helper are in [lib](../lib). The smoke download also needs PyArrow and requests.
 
 ```bash
