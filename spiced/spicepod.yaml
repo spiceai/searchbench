@@ -4,8 +4,6 @@ name: searchbench
 runtime:
   params:
     cayenne_vnext: enabled
-    cayenne_warm_tier_mb: '0'
-    cayenne_segment_cache_mb: '0'
   caching:
     sql_results: { enabled: false }
     search_results: { enabled: false }
