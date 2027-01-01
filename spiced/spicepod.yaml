@@ -18,6 +18,7 @@ datasets:
       mode: file
       params:
         cayenne_target_file_size_mb: '1024'
+        cayenne_sort_columns: "Timestamp DESC"
       refresh_on_startup: auto
     columns:
       - name: Body
