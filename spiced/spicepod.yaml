@@ -4,6 +4,7 @@ name: searchbench
 runtime:
   query:
     temp_directory: "."
+    spill_compression: zstd
   params:
     cayenne_vnext: enabled
   caching:
