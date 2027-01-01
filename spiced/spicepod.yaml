@@ -4,6 +4,7 @@ name: searchbench
 runtime:
   query:
     temp_directory: "."
+    spill_compression: zstd
   params:
     cayenne_vnext: enabled
   caching:
@@ -19,7 +20,7 @@ datasets:
       engine: cayenne
       mode: file
       params:
-        cayenne_target_file_size_mb: '1024'
+        cayenne_target_file_size_mb: '256'
         cayenne_sort_columns: "Timestamp DESC"
       refresh_on_startup: auto
     columns:
