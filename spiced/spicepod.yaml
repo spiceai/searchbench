@@ -2,6 +2,8 @@ version: v1
 kind: Spicepod
 name: searchbench
 runtime:
+  query:
+    temp_directory: "."
   params:
     cayenne_vnext: enabled
   caching:
