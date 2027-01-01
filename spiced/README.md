@@ -70,10 +70,12 @@ The first start uses an empty Spicepod. The timed load starts the real Spicepod,
 
 ## Query semantics and evidence
 
-The adapter targets 1 GiB Vortex files during the initial load to reduce the
-number of files and full-text index runs a cold query opens. This setting
-applies to every scale. Larger files can increase peak memory during indexing.
-Build a fresh index for comparisons with the previous 256 MiB target.
+The adapter sorts rows by descending `Timestamp` and targets 256 MiB Vortex files.
+Rebuild the index in a fresh checkout when comparing layouts. The file target
+controls output size. The full refresh can spill before it writes any files.
+
+The engine runs in the adapter’s `.tmp` directory. Setting `runtime.query.temp_directory`
+to `.` keeps spills on that volume, which is instance storage on the AWS runner.
 
 The upstream driver owns all timing, restarts, timeouts, logs and JSON. The query hook sends one SQL statement and reports curl's total request time. SQL and search result caches are disabled. Cayenne accelerates the Parquet dataset directly and indexes `Body` using physical row addresses. There is no synthetic row ID, document length column or ranked query.
 
