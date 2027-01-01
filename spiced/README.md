@@ -70,6 +70,11 @@ The first start uses an empty Spicepod. The timed load starts the real Spicepod,
 
 ## Query semantics and evidence
 
+The adapter targets 1 GiB Vortex files during the initial load to reduce the
+number of files and full-text index runs a cold query opens. This setting
+applies to every scale. Larger files can increase peak memory during indexing.
+Build a fresh index for comparisons with the previous 256 MiB target.
+
 The upstream driver owns all timing, restarts, timeouts, logs and JSON. The query hook sends one SQL statement and reports curl's total request time. SQL and search result caches are disabled. Cayenne accelerates the Parquet dataset directly and indexes `Body` using physical row addresses. There is no synthetic row ID, document length column or ranked query.
 
 - Full-text predicates use unscored `text_match`. Regular expressions match indexed terms. Tokenization and stemming can vary by build, so check the actual answers against the reference.

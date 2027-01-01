@@ -16,6 +16,8 @@ datasets:
       enabled: true
       engine: cayenne
       mode: file
+      params:
+        cayenne_target_file_size_mb: '1024'
       refresh_on_startup: auto
     columns:
       - name: Body
